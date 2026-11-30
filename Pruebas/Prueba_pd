@@ -1,0 +1,199 @@
+"""
+Casos de prueba de CORRECTITUD y OPTIMALIDAD.
+Ejecutar:  python -m pytest -v test_pd.py     (o simplemente: python test_pd.py)
+
+Estrategia:
+  1. Casos clásicos con respuesta conocida.
+  2. Casos borde (vacíos, capacidad 0, sin solución, cadenas idénticas...).
+  3. Pruebas aleatorias: las 3 versiones deben coincidir entre sí y con una
+     fuerza bruta independiente (enumeración exhaustiva) -> prueba de optimalidad.
+  4. Contraejemplos donde el algoritmo voraz falla y la PD no.
+"""
+import random
+from itertools import combinations, product
+
+from mochila import mochila_ingenua, mochila_memo, mochila_tabulacion, mochila_voraz
+from cambio import cambio_ingenuo, cambio_memo, cambio_tabulacion, cambio_voraz
+from lcs import (lcsq_ingenua, lcsq_memo, lcsq_tabulacion,
+                 lcs_ingenua, lcs_memo, lcs_tabulacion)
+
+random.seed(2026)
+
+
+# ---------------------------------------------------- fuerzas brutas de referencia
+def fb_mochila(p, v, W):
+    best = 0
+    for mask in range(1 << len(p)):
+        pw = sum(p[i] for i in range(len(p)) if mask >> i & 1)
+        if pw <= W:
+            best = max(best, sum(v[i] for i in range(len(p)) if mask >> i & 1))
+    return best
+
+
+def fb_cambio(mon, M):
+    """Enumera todas las multiplicidades (c_1, ..., c_k) con sum c_i*d_i == M."""
+    rangos = [range(M // d + 1) for d in mon]
+    best = min((sum(c) for c in product(*rangos)
+                if sum(ci * d for ci, d in zip(c, mon)) == M), default=-1)
+    return best
+
+
+def fb_lcsq(X, Y):
+    for k in range(min(len(X), len(Y)), -1, -1):
+        subs = {"".join(c) for c in combinations(X, k)}
+        if any(s in subs for s in ("".join(c) for c in combinations(Y, k))):
+            return k
+    return 0
+
+
+def fb_lcs(X, Y):
+    return max((k for i in range(len(X)) for k in range(1, len(X) - i + 1)
+                if X[i:i + k] in Y), default=0)
+
+
+# ================================================================= MOCHILA
+def tres_mochila(p, v, W):
+    return mochila_ingenua(p, v, W), mochila_memo(p, v, W), mochila_tabulacion(p, v, W)[0]
+
+
+def test_mochila_clasico():
+    assert tres_mochila([1, 3, 4, 5], [1, 4, 5, 7], 7) == (9, 9, 9)
+    assert tres_mochila([10, 20, 30], [60, 100, 120], 50) == (220, 220, 220)
+
+
+def test_mochila_reconstruccion():
+    val, sel = mochila_tabulacion([10, 20, 30], [60, 100, 120], 50)
+    assert val == 220 and sel == [1, 2]
+
+
+def test_mochila_bordes():
+    assert tres_mochila([], [], 10) == (0, 0, 0)            # sin objetos
+    assert tres_mochila([5, 6], [10, 20], 0) == (0, 0, 0)   # capacidad 0
+    assert tres_mochila([5, 6], [10, 20], 4) == (0, 0, 0)   # nada cabe
+    assert tres_mochila([2, 3], [3, 4], 100) == (7, 7, 7)   # todo cabe
+
+
+def test_mochila_aleatorio_vs_fuerza_bruta():
+    for _ in range(200):
+        n = random.randint(1, 10)
+        p = [random.randint(1, 15) for _ in range(n)]
+        v = [random.randint(1, 30) for _ in range(n)]
+        W = random.randint(0, 40)
+        esperado = fb_mochila(p, v, W)
+        assert tres_mochila(p, v, W) == (esperado,) * 3
+
+
+def test_mochila_voraz_no_optimo():
+    p, v, W = [10, 20, 30], [60, 100, 120], 50
+    assert mochila_voraz(p, v, W) == 160 < mochila_tabulacion(p, v, W)[0] == 220
+
+
+# ================================================================== CAMBIO
+def tres_cambio(mon, M):
+    return cambio_ingenuo(mon, M), cambio_memo(mon, M), cambio_tabulacion(mon, M)[0]
+
+
+def test_cambio_clasico():
+    assert tres_cambio([1, 5, 10, 25], 63) == (6, 6, 6)    # 25+25+10+1+1+1
+    assert tres_cambio([1, 3, 4], 6) == (2, 2, 2)          # 3+3
+
+
+def test_cambio_reconstruccion():
+    k, usadas = cambio_tabulacion([1, 3, 4], 6)
+    assert k == 2 and usadas == [3, 3] and sum(usadas) == 6
+
+
+def test_cambio_bordes():
+    assert tres_cambio([1, 2, 5], 0) == (0, 0, 0)          # cantidad 0
+    assert tres_cambio([2], 3) == (-1, -1, -1)             # imposible
+    assert tres_cambio([5, 10], 3) == (-1, -1, -1)         # ninguna moneda cabe
+    assert tres_cambio([7], 21) == (3, 3, 3)               # una sola denominación
+
+
+def test_cambio_aleatorio_vs_fuerza_bruta():
+    for _ in range(150):
+        mon = sorted(set(random.randint(1, 9) for _ in range(random.randint(1, 4))))
+        M = random.randint(0, 18)
+        assert tres_cambio(mon, M) == (fb_cambio(mon, M),) * 3
+
+
+def test_cambio_voraz_no_optimo():
+    # Sistemas no canónicos: el voraz da más monedas o falla
+    assert cambio_voraz([1, 3, 4], 6) == 3 and cambio_tabulacion([1, 3, 4], 6)[0] == 2
+    assert cambio_voraz([1, 15, 25], 30) == 6 and cambio_tabulacion([1, 15, 25], 30)[0] == 2
+    assert cambio_voraz([3, 4], 6) == -1 and cambio_tabulacion([3, 4], 6)[0] == 2
+
+
+# =================================================================== LCSq
+def tres_lcsq(X, Y):
+    return lcsq_ingenua(X, Y), lcsq_memo(X, Y), lcsq_tabulacion(X, Y)[0]
+
+
+def es_subsecuencia(s, X):
+    it = iter(X)
+    return all(c in it for c in s)
+
+
+def test_lcsq_clasico():
+    assert tres_lcsq("ABCBDAB", "BDCABA") == (4, 4, 4)
+    assert tres_lcsq("AGGTAB", "GXTXAYB") == (4, 4, 4)     # GTAB
+
+
+def test_lcsq_reconstruccion():
+    k, s = lcsq_tabulacion("AGGTAB", "GXTXAYB")
+    assert k == len(s) == 4 and es_subsecuencia(s, "AGGTAB") and es_subsecuencia(s, "GXTXAYB")
+
+
+def test_lcsq_bordes():
+    assert tres_lcsq("", "ABC") == (0, 0, 0)
+    assert tres_lcsq("ABC", "DEF") == (0, 0, 0)
+    assert tres_lcsq("HOLA", "HOLA") == (4, 4, 4)
+
+
+def test_lcsq_aleatorio_vs_fuerza_bruta():
+    for _ in range(150):
+        X = "".join(random.choice("ABC") for _ in range(random.randint(0, 8)))
+        Y = "".join(random.choice("ABC") for _ in range(random.randint(0, 8)))
+        assert tres_lcsq(X, Y) == (fb_lcsq(X, Y),) * 3
+
+
+# ==================================================================== LCS
+def tres_lcs(X, Y):
+    return lcs_ingenua(X, Y), lcs_memo(X, Y), lcs_tabulacion(X, Y)[0]
+
+
+def test_lcs_clasico():
+    assert tres_lcs("ABABC", "BABCA") == (4, 4, 4)         # BABC
+    assert tres_lcs("dinamica", "dinamita") == (6, 6, 6)   # "dinami"
+
+
+def test_lcs_reconstruccion():
+    k, s = lcs_tabulacion("ABABC", "BABCA")
+    assert k == 4 and s == "BABC" and s in "ABABC" and s in "BABCA"
+
+
+def test_lcs_bordes():
+    assert tres_lcs("", "") == (0, 0, 0)
+    assert tres_lcs("ABC", "XYZ") == (0, 0, 0)
+    assert tres_lcs("ABC", "ABC") == (3, 3, 3)
+
+
+def test_lcs_vs_lcsq_diferencia():
+    # La subsecuencia puede ser más larga que la subcadena
+    X, Y = "AXBXC", "ABC"
+    assert lcsq_tabulacion(X, Y)[0] == 3 and lcs_tabulacion(X, Y)[0] == 1
+
+
+def test_lcs_aleatorio_vs_fuerza_bruta():
+    for _ in range(150):
+        X = "".join(random.choice("AB") for _ in range(random.randint(0, 7)))
+        Y = "".join(random.choice("AB") for _ in range(random.randint(0, 7)))
+        assert tres_lcs(X, Y) == (fb_lcs(X, Y),) * 3
+
+
+if __name__ == "__main__":
+    pruebas = [f for n, f in sorted(globals().items()) if n.startswith("test_")]
+    for f in pruebas:
+        f()
+        print(f"OK  {f.__name__}")
+    print(f"\n{len(pruebas)} pruebas superadas.")
