@@ -1,0 +1,93 @@
+"""
+Problema del cambio (mínimo número de monedas).
+
+Dado un conjunto de denominaciones (oferta ilimitada de cada una) y una
+cantidad M, encontrar el mínimo número de monedas que suman exactamente M.
+Si no es posible se devuelve -1.
+
+Recurrencia:
+    C(0) = 0
+    C(m) = min_{d in monedas, d <= m} 1 + C(m - d)
+    C(m) = inf si ninguna moneda cabe
+"""
+from contador import Contador
+
+INF = float("inf")
+
+
+# ---------------------------------------------------------------- 1. Ingenua
+def cambio_ingenuo(monedas, M, cont=None):
+    """Recursividad ingenua. Tiempo O(k^(M/dmin)), exponencial."""
+    def C(m):
+        if cont: cont.inc()
+        if m == 0:
+            return 0
+        mejor = INF
+        for d in monedas:
+            if d <= m:
+                mejor = min(mejor, 1 + C(m - d))
+        return mejor
+
+    r = C(M)
+    return -1 if r == INF else r
+
+
+# ---------------------------------------------------------- 2. Memoización
+def cambio_memo(monedas, M, cont=None):
+    """Top-down con memo. Tiempo O(k*M), espacio O(M)."""
+    memo = {}
+
+    def C(m):
+        if cont: cont.inc()
+        if m == 0:
+            return 0
+        if m in memo:
+            return memo[m]
+        mejor = INF
+        for d in monedas:
+            if d <= m:
+                mejor = min(mejor, 1 + C(m - d))
+        memo[m] = mejor
+        return mejor
+
+    r = C(M)
+    return -1 if r == INF else r
+
+
+# ------------------------------------------------------------ 3. Tabulación
+def cambio_tabulacion(monedas, M, cont=None):
+    """Bottom-up. Tiempo O(k*M), espacio O(M).
+    Devuelve (num_monedas, lista_de_monedas_usadas)."""
+    T = [0] + [INF] * M
+    ultima = [0] * (M + 1)          # moneda usada para llegar a m
+    for m in range(1, M + 1):
+        for d in monedas:
+            if cont: cont.inc()
+            if d <= m and T[m - d] + 1 < T[m]:
+                T[m] = T[m - d] + 1
+                ultima[m] = d
+    if T[M] == INF:
+        return -1, []
+    usadas, m = [], M
+    while m > 0:
+        usadas.append(ultima[m])
+        m -= ultima[m]
+    return T[M], sorted(usadas, reverse=True)
+
+
+# ---------------------------------------- Referencia: voraz (NO es óptimo)
+def cambio_voraz(monedas, M):
+    """Toma siempre la moneda más grande posible. Óptimo solo en sistemas canónicos."""
+    total = 0
+    for d in sorted(monedas, reverse=True):
+        total += M // d
+        M %= d
+    return total if M == 0 else -1
+
+
+if __name__ == "__main__":
+    mon, M = [1, 3, 4], 6
+    print("Ingenua:   ", cambio_ingenuo(mon, M))
+    print("Memo:      ", cambio_memo(mon, M))
+    print("Tabulación:", cambio_tabulacion(mon, M))
+    print("Voraz:     ", cambio_voraz(mon, M))
