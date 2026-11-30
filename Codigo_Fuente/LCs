@@ -1,0 +1,140 @@
+"""
+Subsecuencia común más larga (LCSq) y Subcadena común más larga (LCS).
+
+LCSq (Longest Common Subsequence): los caracteres conservan el orden pero
+NO tienen que ser contiguos.
+    L(i, j) = 0                              si i == 0 o j == 0
+    L(i, j) = 1 + L(i-1, j-1)                si X[i-1] == Y[j-1]
+    L(i, j) = max(L(i-1, j), L(i, j-1))      en otro caso
+
+LCS (Longest Common Substring): los caracteres SÍ deben ser contiguos.
+    S(i, j) = longitud del sufijo común más largo de X[:i] y Y[:j]
+    S(i, j) = 1 + S(i-1, j-1) si X[i-1] == Y[j-1], si no 0
+    Respuesta = max_{i,j} S(i, j)
+    Para la versión recursiva se define además
+    B(i, j) = max(S(i, j), B(i-1, j), B(i, j-1))  (mejor valor en el prefijo)
+"""
+import sys
+from contador import Contador
+
+sys.setrecursionlimit(100_000)
+
+
+# =========================================================== LCSq (subsecuencia)
+def lcsq_ingenua(X, Y, cont=None):
+    """Tiempo O(2^(n+m)) en el peor caso."""
+    def L(i, j):
+        if cont: cont.inc()
+        if i == 0 or j == 0:
+            return 0
+        if X[i - 1] == Y[j - 1]:
+            return 1 + L(i - 1, j - 1)
+        return max(L(i - 1, j), L(i, j - 1))
+
+    return L(len(X), len(Y))
+
+
+def lcsq_memo(X, Y, cont=None):
+    """Tiempo O(n*m), espacio O(n*m)."""
+    memo = {}
+
+    def L(i, j):
+        if cont: cont.inc()
+        if i == 0 or j == 0:
+            return 0
+        if (i, j) in memo:
+            return memo[(i, j)]
+        if X[i - 1] == Y[j - 1]:
+            r = 1 + L(i - 1, j - 1)
+        else:
+            r = max(L(i - 1, j), L(i, j - 1))
+        memo[(i, j)] = r
+        return r
+
+    return L(len(X), len(Y))
+
+
+def lcsq_tabulacion(X, Y, cont=None):
+    """Tiempo O(n*m), espacio O(n*m). Devuelve (longitud, subsecuencia)."""
+    n, m = len(X), len(Y)
+    T = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            if cont: cont.inc()
+            if X[i - 1] == Y[j - 1]:
+                T[i][j] = T[i - 1][j - 1] + 1
+            else:
+                T[i][j] = max(T[i - 1][j], T[i][j - 1])
+    # Reconstrucción
+    res, i, j = [], n, m
+    while i > 0 and j > 0:
+        if X[i - 1] == Y[j - 1]:
+            res.append(X[i - 1]); i -= 1; j -= 1
+        elif T[i - 1][j] >= T[i][j - 1]:
+            i -= 1
+        else:
+            j -= 1
+    return T[n][m], "".join(reversed(res))
+
+
+# ============================================================ LCS (subcadena)
+def lcs_ingenua(X, Y, cont=None):
+    """Tiempo exponencial: B(i,j) se ramifica en dos sin reutilizar resultados."""
+    def S(i, j):                      # sufijo común más largo
+        if cont: cont.inc()
+        if i == 0 or j == 0 or X[i - 1] != Y[j - 1]:
+            return 0
+        return 1 + S(i - 1, j - 1)
+
+    def B(i, j):                      # mejor subcadena en X[:i], Y[:j]
+        if cont: cont.inc()
+        if i == 0 or j == 0:
+            return 0
+        return max(S(i, j), B(i - 1, j), B(i, j - 1))
+
+    return B(len(X), len(Y))
+
+
+def lcs_memo(X, Y, cont=None):
+    """Tiempo O(n*m), espacio O(n*m)."""
+    mS, mB = {}, {}
+
+    def S(i, j):
+        if cont: cont.inc()
+        if i == 0 or j == 0 or X[i - 1] != Y[j - 1]:
+            return 0
+        if (i, j) not in mS:
+            mS[(i, j)] = 1 + S(i - 1, j - 1)
+        return mS[(i, j)]
+
+    def B(i, j):
+        if cont: cont.inc()
+        if i == 0 or j == 0:
+            return 0
+        if (i, j) not in mB:
+            mB[(i, j)] = max(S(i, j), B(i - 1, j), B(i, j - 1))
+        return mB[(i, j)]
+
+    return B(len(X), len(Y))
+
+
+def lcs_tabulacion(X, Y, cont=None):
+    """Tiempo O(n*m), espacio O(n*m). Devuelve (longitud, subcadena)."""
+    n, m = len(X), len(Y)
+    T = [[0] * (m + 1) for _ in range(n + 1)]
+    mejor, fin = 0, 0
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            if cont: cont.inc()
+            if X[i - 1] == Y[j - 1]:
+                T[i][j] = T[i - 1][j - 1] + 1
+                if T[i][j] > mejor:
+                    mejor, fin = T[i][j], i
+    return mejor, X[fin - mejor:fin]
+
+
+if __name__ == "__main__":
+    X, Y = "ABCBDAB", "BDCABA"
+    print("LCSq ingenua/memo/tab:", lcsq_ingenua(X, Y), lcsq_memo(X, Y), lcsq_tabulacion(X, Y))
+    X, Y = "ABABC", "BABCA"
+    print("LCS  ingenua/memo/tab:", lcs_ingenua(X, Y), lcs_memo(X, Y), lcs_tabulacion(X, Y))
